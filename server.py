@@ -749,32 +749,6 @@ async def call_tool(name, arguments):
 
     return [TextContent(type="text", text="未知工具：{}".format(name))]
 
-def _kill_stale_instance():
-    """单实例：杀掉上一个残留的 server.py 进程。
-
-    ZCode 重启 MCP 时只 spawn 新进程、不关旧 stdin，导致旧 server 残留。
-    本函数读 pid 锁文件，若上个进程还活着就 taskkill 干掉，再写自己的 pid。
-    """
-    lock = BASE_DIR / "server.pid"
-    if lock.is_file():
-        try:
-            old_pid = int(lock.read_text(encoding="utf-8").strip())
-            if old_pid != os.getpid():
-                # 探测旧进程是否还活着
-                kernel32 = ctypes.windll.kernel32
-                handle = kernel32.OpenProcess(0x1000, False, old_pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-                if handle:
-                    exit_code = ctypes.c_ulong()
-                    kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
-                    kernel32.CloseHandle(handle)
-                    if exit_code.value == 259:  # STILL_ACTIVE
-                        subprocess.run(["taskkill", "/F", "/PID", str(old_pid)],
-                                       capture_output=True, timeout=5)
-        except Exception:
-            pass  # 锁文件损坏/进程已死，忽略
-    lock.write_text(str(os.getpid()), encoding="utf-8")
-
-
 async def _watch_parent_task():
     """监控父进程（ZCode），父进程退出时主动终止本进程。
 
@@ -800,8 +774,6 @@ async def _watch_parent_task():
 
 
 async def main():
-    # 杀掉上一个残留的 server（ZCode 重启 MCP 时不杀旧的）
-    _kill_stale_instance()
     # 启动父进程监控任务（兜底 ZCode 整体退出但 stdin 未关闭的情况）
     monitor_task = asyncio.create_task(_watch_parent_task())
     try:

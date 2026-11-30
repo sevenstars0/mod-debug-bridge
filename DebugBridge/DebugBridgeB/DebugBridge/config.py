@@ -166,6 +166,60 @@ def _db_get_xupdate():
         return None
 
 
+def _db_exec_module_source(module):
+    """读模块 .py 源码，就地 exec 进 module 自己的 __dict__，替代内建 reload。
+    返回 True 表示已就地 exec；False 表示定位不到 .py 源（顶层模块或 .mcs 加密
+    模块），调用方应回退内建 reload。
+
+    为什么不直接 reload：内建 reload 经引擎 McpImporter（redirect.py）加载，最终走
+    fop.new_module——从 DebugBridge 的 exec 环境（ExecListener 的 serverSystem
+    globals）发起加载或重载时，引擎把加载代码的函数/类 __globals__ 绑到该 exec 命名
+    空间而非模块自身 __dict__，且模块顶层名字的赋值落在模块 __dict__ 里不进该命名
+    空间，类方法一引用模块级名字（如类名 BlockPalette）就抛 NameError。就地 exec 让
+    globals=locals=module.__dict__，绑定与赋值同源，命名空间正确由构造保证。"""
+    import os
+    parent_name, _, sub = module.__name__.rpartition('.')
+    parent = sys.modules.get(parent_name) if parent_name else None
+    paths = getattr(parent, '__path__', None) if parent else None
+    if not paths:
+        return False
+    src_path = os.path.join(paths[0], sub + '.py')
+    if not os.path.isfile(src_path):
+        return False
+    with open(src_path, 'rb') as f:
+        code = compile(f.read(), src_path, 'exec')
+    exec code in module.__dict__
+    return True
+
+
+def _db_collect_outer_globals(objs, module_dict, out):
+    """收集 objs（模块旧属性）里 __globals__ 不指向 module_dict 的函数的命名空间：
+    类递归进 __dict__，绑定方法取 im_func，staticmethod/classmethod 拆 __func__。
+    out 按 id(globals dict) 去重累积。"""
+    import types
+    seen = set()
+    stack = list(objs)
+    while stack:
+        v = stack.pop()
+        v_type = type(v)
+        if v_type == types.FunctionType:
+            g = v.__globals__
+            if g is not module_dict and id(g) not in out:
+                out[id(g)] = g
+        elif v_type in (types.TypeType, types.ClassType):
+            if id(v) in seen:
+                continue
+            seen.add(id(v))
+            stack.extend(v.__dict__.values())
+        elif v_type == types.MethodType:
+            stack.append(v.im_func)
+        else:
+            inner = getattr(v, '__func__', None)
+            if type(inner) == types.FunctionType:
+                stack.append(inner)
+    return out
+
+
 def dbreload(module_name, is_update_data=False):
     """热重载单个模块：函数/类/常量/数据全部刷新。
     返回 (ok, msg)。ok=False 时 msg 是错误描述。"""
@@ -192,12 +246,17 @@ def dbreload(module_name, is_update_data=False):
 
     # 备份旧属性（用于 reload 后判断类型是否变化、给 handler 用）
     old_dict = dict(module.__dict__)
+    # 重载前收集旧对象绑定的外部命名空间（见重载后的补齐注释）
+    foreign_ns = _db_collect_outer_globals(old_dict.values(), module.__dict__, {})
     # 调 xupdate 的 before 钩子
     if x:
         x._call_module_func(module, '__before_update__')
 
     try:
-        reload(module)
+        # 首选就地 exec 源码进模块自身 __dict__（见 _db_exec_module_source 注释）；
+        # 定位不到 .py 源时回退内建 reload（.mcs 加密模块只有引擎能读）
+        if not _db_exec_module_source(module):
+            reload(module)
     except Exception:
         # reload 失败时回滚 __dict__，避免半残状态
         for k, v in old_dict.items():
@@ -223,6 +282,16 @@ def dbreload(module_name, is_update_data=False):
             module.__dict__[key] = oldobj   # 保留旧对象引用有效性
         except Exception as e:
             print '[dbreload] handler fail for %s: %s' % (key, e)
+
+    # 保留身份的旧函数/类方法（func_code 已换新）的 __globals__ 仍指向当初引擎加载
+    # 模块时的命名空间——模块经 DebugBridge 的 exec 环境首次导入或走回退 reload 时
+    # （execute_code、首导分支），引擎 McpImporter 把 __globals__ 绑到该 exec 命名
+    # 空间而非模块 __dict__，那边没有模块顶层名字，旧方法一引用模块级名字（如类名）
+    # 就 NameError。__globals__ 无法就地改绑，只能把模块顶层名字补进去；setdefault
+    # 不覆盖已有同名（那边已有的旧版本对象恰是旧代码该看到的），也不动该环境自身的名字。
+    for ns in foreign_ns.values():
+        for k, v in module.__dict__.items():
+            ns.setdefault(k, v)
 
     # 调 xupdate 的 after / onreload 钩子
     if x:

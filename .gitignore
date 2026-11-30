@@ -1,9 +1,6 @@
 # hot_reload.py 的本地状态文件（记录上次扫描的 mtime）
 tools/.hot_reload_state.json
 
-# server.py 单实例锁文件（运行时生成）
-server.pid
-
 # MCStudio 直连工程的配置文件（含本机路径，MCStudio 本地生成，不上传）
 DebugBridge/studio.json
 
