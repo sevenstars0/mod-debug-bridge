@@ -58,7 +58,7 @@ unlisten_event(side="server")    # 用完取消
 - `callback_code` 可访问 args；传了 callback 时 args 不自动打印，要拿事件参数必须显式 `print args`（不传才默认 print args）
 - 字段名先 `get_api_detail` 查事件文档；文档未标注可选禁止 `args.get('key')`
 - 不带 `event_name` 的 unlisten 取消该端全部（双端共享注册表，会连另一端注册的一起取消）
-- 对系统已监听的事件再挂监听收不到（引擎去重）→ 先 unlisten_event
+- `listen_event` 与模组自身的监听互不影响（去重只看同一 instance + 同名函数，bridge 用独立 instance 注册）；对同一事件重复注册会顶掉 bridge 上的旧监听 → 重挂前先 unlisten_event
 - 调试模组真实事件链路/回调长逻辑 → 加载「探针调试工作流」skill
 
 ### 文件改动后的重载
