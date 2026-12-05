@@ -82,7 +82,7 @@ async def list_tools():
                 "properties": {
                     "pattern": {
                         "type": "string",
-                        "description": "正则表达式，如^Set.*Pos、设置实体.*位置",
+                        "description": "支持正则表达式，如SetPos、设置实体位置",
                     },
                     "entry_type": {
                         "type": "string",
@@ -101,7 +101,7 @@ async def list_tools():
                 "properties": {
                     "pattern": {
                         "type": "string",
-                        "description": "正则表达式，中英文均可，不含minecraft:前缀",
+                        "description": "支持正则表达式，中英文均可",
                     },
                     "entry_type": {
                         "type": "string",
@@ -274,7 +274,7 @@ def _flow_result(status, hint):
     return _tool_error(hint)
 
 def _search(arguments, lines):
-    """正则搜索 + 可选类型过滤。带 entry_type 时去掉类型列（AI 已知类型）。"""
+    """正则搜索 + 可选类型过滤。正则对整行或任一列匹配；带 entry_type 时去掉类型列（AI 已知类型）。"""
     pattern = arguments.get("pattern", "")
     entry_type = arguments.get("entry_type", "")
     try:
@@ -283,7 +283,7 @@ def _search(arguments, lines):
         return [TextContent(type="text", text="正则表达式错误：{}".format(e))]
     matched = [
         line for line in lines
-        if regex.search(line)
+        if any(map(regex.search, line.split("\t") + [line]))
         and (not entry_type or line.split("\t")[1] == entry_type)
     ]
     if not matched:
@@ -566,6 +566,8 @@ async def call_tool(name, arguments):
         return _search(arguments, LISTINGS)
 
     elif name == "search_identifier":
+        # 索引里的 ID 不带 minecraft: 命名空间前缀
+        arguments["pattern"] = arguments["pattern"].replace("minecraft:", "")
         return _search(arguments, MC_IDS)
 
     elif name == "execute_code":
