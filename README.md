@@ -62,19 +62,9 @@ pip install mcp
 python tools/build_index.py
 ```
 
-从 GitHub（[MCNeteaseDevs/modsdk_mcp_server](https://github.com/MCNeteaseDevs/modsdk_mcp_server)）下载 `docs/` 下的 `interface.json`、`events.json` 和所有 `.md` 文档到临时目录，解析后自动删除，输出到 `data/`。
+从 GitHub（[MCNeteaseDevs/modsdk_mcp_server](https://github.com/MCNeteaseDevs/modsdk_mcp_server)）拉取官方文档并解析，重建 `data/` 下的 API/事件/枚举索引。
 
 默认走代理 `http://127.0.0.1:7890`，从 `git credential` 读取 GitHub token。可用 `--no-proxy` 禁用代理。
-
-下载策略：
-- `.json`（含 1.8MB 的 interface.json）→ jsdelivr CDN（避免 GraphQL 大文件截断）
-- `.md`（192 个小文件）→ GraphQL API 批量下载（每批 50）
-
-脚本会：
-1. 解析 `interface.json`（1640 个 API）和 `events.json`（292 个事件）
-2. 从 `接口/*.md` 和 `事件/*.md` 提取备注和示例代码
-3. 从 `枚举值/*.md` 加载枚举值定义，内联展开到接口详情
-4. 输出 `data/api_index.json` 和 `data/api_listings.txt`
 
 ### 更新 mcguide 教程文档
 
@@ -86,8 +76,6 @@ python tools/sync_mcguide.py
 
 默认走代理 `http://127.0.0.1:7890`（GitHub API 直连不稳定），从 `git credential` 读取 GitHub token。
 可用 `--no-proxy` 禁用代理。
-
-最终保留约 486 个文件。
 
 ### 更新基岩版 ID
 
