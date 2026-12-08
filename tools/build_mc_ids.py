@@ -7,7 +7,7 @@
   - 实体：子页面「基岩版数据值/实体ID」
   - 状态效果 + 附魔：主页面「基岩版数据值」内嵌（无需懒加载）
 
-输出 data/mc_ids.txt，每行：ID<TAB>类型<TAB>中文名
+输出 data/mc_ids.txt，每行：ID<TAB>类型<TAB>中文名（附魔行末尾多一列数字ID）
 顺序：方块 → 物品 → 实体 → 状态效果 → 附魔
 
 运行：python build_mc_ids.py
@@ -17,6 +17,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from html import unescape
 from pathlib import Path
 
@@ -34,18 +35,16 @@ SUBPAGES = [
 MAIN_PAGE = "基岩版数据值"
 
 
-def fetch_page_html(page_title, retries=3):
+def fetch_page_html(page_title):
     """通过 api.php?action=parse 获取页面解析后的 HTML。网络不稳时自动重试。"""
-    params = urllib.parse.urlencode({
+    url = API_URL + "?" + urllib.parse.urlencode({
         "action": "parse",
         "page": page_title,
         "format": "json",
         "prop": "text",
         "disablelimitreport": 1,
     })
-    url = API_URL + "?" + params
-    last_err = None
-    for attempt in range(retries):
+    for attempt in range(3):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as resp:
@@ -56,108 +55,74 @@ def fetch_page_html(page_title, retries=3):
             return result["parse"]["text"]["*"]
         except Exception as e:
             last_err = e
-            print("  [retry {}/{}] {}".format(attempt + 1, retries, e))
+            print("  [retry {}/3] {}".format(attempt + 1, e))
             time.sleep(2)
     raise last_err
 
 
 def strip_tags(html):
-    text = re.sub(r"<[^>]+>", "", html)
-    return unescape(text).strip()
+    return unescape(re.sub(r"<[^>]+>", "", html)).strip()
 
 
 def extract_name(cell_html):
     """从表格单元格提取中文名：优先 sprite-text > <a> > 纯文本。"""
-    m = re.search(r'<span class="sprite-text">(.*?)</span>', cell_html, re.S)
-    if m:
-        return strip_tags(m.group(1))
-    m = re.search(r"<a\b[^>]*>(.*?)</a>", cell_html, re.S)
-    if m:
-        return strip_tags(m.group(1))
-    return strip_tags(cell_html)
+    m = (re.search(r'<span class="sprite-text">(.*?)</span>', cell_html, re.S)
+         or re.search(r"<a\b[^>]*>(.*?)</a>", cell_html, re.S))
+    return strip_tags(m.group(1) if m else cell_html)
 
 
-def parse_5col(html):
-    """图标|Dec|Hex|命名空间ID|名称 五列表格。跳过 colspan 占位行。"""
-    results = []
+def _rows(html, min_cells):
     for tr in re.finditer(r"<tr>(.*?)</tr>", html, re.S):
         cells = re.findall(r"<td[^>]*>(.*?)</td>", tr.group(1), re.S)
-        if len(cells) < 5:
-            continue
-        ns_id = strip_tags(cells[3])
-        name = extract_name(cells[4])
-        if ns_id and name:
-            results.append((ns_id, name))
-    return results
+        if len(cells) >= min_cells:
+            yield cells
 
 
-def parse_effect(html):
-    """状态效果：效果名|ID|命名空间ID|粒子。"""
-    results = []
-    for tr in re.finditer(r"<tr>(.*?)</tr>", html, re.S):
-        cells = re.findall(r"<td[^>]*>(.*?)</td>", tr.group(1), re.S)
-        if len(cells) < 3:
-            continue
-        name = extract_name(cells[0])
-        ns_id = strip_tags(cells[2])
-        if ns_id and name:
-            results.append((ns_id, name))
-    return results
+def _pairs(html, min_cells, id_col, name_col):
+    """从表格提取 (命名空间ID, 中文名) 行。空值行跳过（含 colspan 占位行）。"""
+    return [(ns_id, name) for c in _rows(html, min_cells)
+            if (ns_id := strip_tags(c[id_col])) and (name := extract_name(c[name_col]))]
 
 
 def parse_enchant(html):
     """魔咒：中文名|名称(code)|数字ID。"""
-    results = []
-    for tr in re.finditer(r"<tr>(.*?)</tr>", html, re.S):
-        cells = re.findall(r"<td[^>]*>(.*?)</td>", tr.group(1), re.S)
-        if len(cells) < 3:
-            continue
-        name = extract_name(cells[0])
-        ns_id = strip_tags(cells[1])
-        num_id = strip_tags(cells[2])
-        if ns_id and name:
-            results.append((ns_id, name, num_id))
-    return results
+    return [(ns_id, name, num_id) for c in _rows(html, 3)
+            if (ns_id := strip_tags(c[1])) and (name := extract_name(c[0]))
+            and (num_id := strip_tags(c[2]))]
 
 
 def slice_section(html, start_id, end_id):
-    s = html.find('id="{}"'.format(start_id))
-    e = html.find('id="{}"'.format(end_id))
-    return html[s:e]
+    return html[html.find('id="{}"'.format(start_id)):html.find('id="{}"'.format(end_id))]
 
 
 def main():
     lines = []
 
-    # 方块/物品/实体：独立子页面
+    # 方块/物品/实体：独立子页面，五列表（图标|Dec|Hex|命名空间ID|名称）
     for type_name, page_title in SUBPAGES:
         print("获取 {} ...".format(page_title))
-        html = fetch_page_html(page_title)
-        for ns_id, name in parse_5col(html):
-            lines.append("{}\t{}\t{}".format(ns_id, type_name, name))
+        lines.extend("{}\t{}\t{}".format(ns_id, type_name, name)
+                     for ns_id, name in _pairs(fetch_page_html(page_title), 5, 3, 4))
 
     # 状态效果/附魔：主页面内嵌 section
     print("获取 {} ...".format(MAIN_PAGE))
     main_html = fetch_page_html(MAIN_PAGE)
 
-    effect_chunk = slice_section(main_html, "状态效果ID", "魔咒ID")
-    for ns_id, name in parse_effect(effect_chunk):
-        lines.append("{}\t状态效果\t{}".format(ns_id, name))
+    # 状态效果：效果名|ID|命名空间ID|粒子 三列表
+    lines.extend("{}\t状态效果\t{}".format(ns_id, name)
+                 for ns_id, name in _pairs(
+                     slice_section(main_html, "状态效果ID", "魔咒ID"), 3, 2, 0))
 
-    enchant_chunk = slice_section(main_html, "魔咒ID", "方块状态")
-    for ns_id, name, num_id in parse_enchant(enchant_chunk):
-        lines.append("{}\t附魔\t{}\t{}".format(ns_id, name, num_id))
+    lines.extend("{}\t附魔\t{}\t{}".format(ns_id, name, num_id)
+                 for ns_id, name, num_id in parse_enchant(
+                     slice_section(main_html, "魔咒ID", "方块状态")))
 
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
-    counts = {}
-    for line in lines:
-        t = line.split("\t")[1]
-        counts[t] = counts.get(t, 0) + 1
+    counts = Counter(line.split("\t")[1] for line in lines)
     print("\n写入 {}（共 {} 行）".format(OUTPUT, len(lines)))
     for t in ("方块", "物品", "实体", "状态效果", "附魔"):
-        print("  {}: {}".format(t, counts.get(t, 0)))
+        print("  {}: {}".format(t, counts[t]))
 
 
 if __name__ == "__main__":

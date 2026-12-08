@@ -19,7 +19,7 @@ Minecraft（网易基岩版）轻量级 Agent 模组调试工具，分两层：
 | `hot_reload` | 改完代码后热重载（修复了官方 xupdate 不重载模块级常量/数据的 bug） |
 | `listen_event` + `get_event_log` | 监听并获取事件数据用于调试 |
 | `get_api_detail` / `search_api` / `search_identifier` | 查 ModSDK 接口、事件、枚举、基岩版 ID |
-| `restart_world` / `launch_world` / `full_restart` | 开发测试存档闭环：重启当前存档 / 按模组文件路径匹配存档启动 / 彻底重启（保存退出→杀进程→经 MCStudio 重新部署），失败附环境诊断（游戏进程/桥/MCStudio/MCStudio MCP） |
+| `restart_world` / `launch_world` / `full_restart` | 开发测试存档闭环：重启当前存档 / 按模组文件路径匹配存档启动（MCStudio 未运行时自动拉起）/ 彻底重启（保存退出→杀进程→经 MCStudio 重新部署），失败附环境诊断（游戏进程/桥/MCStudio/MCStudio MCP） |
 
 ## 安装
 

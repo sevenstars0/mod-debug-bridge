@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import sys, socket, struct, json, StringIO, traceback, codecs
+import sys, socket, struct, json, StringIO, traceback, codecs, os, types
 
 ModName = 'DebugBridge'
 CLIENT_PORT = 14530
@@ -18,9 +18,6 @@ def _to_unicode(s):
         return s.decode('gbk', 'replace')
 
 
-_CODING_TAGS = ('coding:', 'coding=')
-
-
 def _strip_coding_decl(code):
     """exec compile(unicode_code) 不接受 coding declaration，把首两行的声明替换成空注释。"""
     lines = code.splitlines(True)
@@ -28,7 +25,7 @@ def _strip_coding_decl(code):
         stripped = lines[i].lstrip()
         if not stripped.startswith('#'):
             break
-        if any(tag in stripped for tag in _CODING_TAGS):
+        if 'coding:' in stripped or 'coding=' in stripped:
             lines[i] = '# \n'
     return ''.join(lines)
 
@@ -38,30 +35,26 @@ class ExecListener(object):
     帧: 4字节大端长度 + JSON。非阻塞靠 setblocking(False) + tick 内 recv 捕 EAGAIN。"""
 
     def __init__(self, port, label, exec_globals):
-        self._port = port
         self._label = label
         self._g = exec_globals
         # 注入热重载函数到 exec globals，让外部 exec 能直接调用
         self._g['dbreload'] = dbreload
         self._g['dbreload_get_baseline'] = dbreload_get_baseline
-        self._srv = None
         self._cli = None
         self._buf = ''
-        # 启动时扫一次磁盘作为热重载基线，让 hot_reload.py 首次调用就能扫到改动
-        # （不依赖 sys.modules，纯扫 behavior_packs 下所有 .py 文件）
-        dbreload_scan_baseline()
-
-    def start(self):
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._srv.setblocking(False)
         try:
-            self._srv.bind(('127.0.0.1', self._port))
+            self._srv.bind(('127.0.0.1', port))
             self._srv.listen(1)
-            print '[%s] listen %d' % (self._label, self._port)
+            print '[%s] listen %d' % (self._label, port)
         except socket.error as e:
             print '[%s] bind fail: %s' % (self._label, e)
             self._srv = None
+        # 启动时扫一次磁盘作为热重载基线，让 hot_reload.py 首次调用就能扫到改动
+        # （不依赖 sys.modules，纯扫 behavior_packs 下所有 .py 文件）
+        dbreload_scan_baseline()
 
     def stop(self):
         self._close_cli()
@@ -80,7 +73,7 @@ class ExecListener(object):
         try:
             sock, addr = self._srv.accept()
         except socket.error as e:
-            if getattr(e, 'errno', e[0]) not in EAGAIN:
+            if e.errno not in EAGAIN:
                 print '[%s] accept: %s' % (self._label, e)
             return
         if self._cli:
@@ -88,14 +81,13 @@ class ExecListener(object):
             return
         sock.setblocking(False)
         self._cli = sock
-        self._buf = ''
         print '[%s] connected %s' % (self._label, addr)
 
     def _recv(self):
         try:
             data = self._cli.recv(65536)
         except socket.error as e:
-            if getattr(e, 'errno', e[0]) in EAGAIN:
+            if e.errno in EAGAIN:
                 return
             self._close_cli()
             return
@@ -132,8 +124,6 @@ class ExecListener(object):
         self._send(msg)
 
     def _send(self, msg):
-        if not self._cli:
-            return
         try:
             data = json.dumps(msg, ensure_ascii=False).encode('utf-8')
             self._cli.sendall(struct.pack('!I', len(data)) + data)
@@ -158,14 +148,6 @@ class ExecListener(object):
 #   这里 → dbreload()                                       （常量刷新）
 
 
-def _db_get_xupdate():
-    try:
-        import common.utils.xupdate as x
-        return x
-    except Exception:
-        return None
-
-
 def _db_exec_module_source(module):
     """读模块 .py 源码，就地 exec 进 module 自己的 __dict__，替代内建 reload。
     返回 True 表示已就地 exec；False 表示定位不到 .py 源（顶层模块或 .mcs 加密
@@ -177,10 +159,8 @@ def _db_exec_module_source(module):
     空间而非模块自身 __dict__，且模块顶层名字的赋值落在模块 __dict__ 里不进该命名
     空间，类方法一引用模块级名字（如类名 BlockPalette）就抛 NameError。就地 exec 让
     globals=locals=module.__dict__，绑定与赋值同源，命名空间正确由构造保证。"""
-    import os
     parent_name, _, sub = module.__name__.rpartition('.')
-    parent = sys.modules.get(parent_name) if parent_name else None
-    paths = getattr(parent, '__path__', None) if parent else None
+    paths = getattr(sys.modules.get(parent_name), '__path__', None)
     if not paths:
         return False
     src_path = os.path.join(paths[0], sub + '.py')
@@ -192,13 +172,13 @@ def _db_exec_module_source(module):
     return True
 
 
-def _db_collect_outer_globals(objs, module_dict, out):
+def _db_collect_outer_globals(objs, module_dict):
     """收集 objs（模块旧属性）里 __globals__ 不指向 module_dict 的函数的命名空间：
     类递归进 __dict__，绑定方法取 im_func，staticmethod/classmethod 拆 __func__。
-    out 按 id(globals dict) 去重累积。"""
-    import types
+    返回 {id(globals dict): globals dict}。"""
+    out = {}
     seen = set()
-    stack = list(objs)
+    stack = objs
     while stack:
         v = stack.pop()
         v_type = type(v)
@@ -223,31 +203,32 @@ def _db_collect_outer_globals(objs, module_dict, out):
 def dbreload(module_name, is_update_data=False):
     """热重载单个模块：函数/类/常量/数据全部刷新。
     返回 (ok, msg)。ok=False 时 msg 是错误描述。"""
-    import sys
     module_name = module_name.replace('/', '.')
     if module_name.endswith('.py'):
         module_name = module_name[:-3]
 
+    x = None
+    try:
+        import common.utils.xupdate as x
+    except Exception:
+        pass
     module = sys.modules.get(module_name)
     if not module:
         # 首次 import，走 xupdate 的首次加载流程（含 __first_import__ 钩子）
-        x = _db_get_xupdate()
         if x is None:
             return False, 'xupdate not available'
         try:
             x.update(module_name, is_update_data)
             return True, 'first import: %s' % module_name
         except Exception:
-            import traceback
             return False, traceback.format_exc()
 
-    x = _db_get_xupdate()
     handlers = x.get_valid_handlers(is_update_data) if x else {}
 
     # 备份旧属性（用于 reload 后判断类型是否变化、给 handler 用）
     old_dict = dict(module.__dict__)
     # 重载前收集旧对象绑定的外部命名空间（见重载后的补齐注释）
-    foreign_ns = _db_collect_outer_globals(old_dict.values(), module.__dict__, {})
+    foreign_ns = _db_collect_outer_globals(old_dict.values(), module.__dict__)
     # 调 xupdate 的 before 钩子
     if x:
         x._call_module_func(module, '__before_update__')
@@ -259,14 +240,12 @@ def dbreload(module_name, is_update_data=False):
             reload(module)
     except Exception:
         # reload 失败时回滚 __dict__，避免半残状态
-        for k, v in old_dict.items():
-            module.__dict__[k] = v
-        import traceback
+        module.__dict__.update(old_dict)
         return False, traceback.format_exc()
 
     # 把新函数/类的 func_code setattr 到旧对象上（保留旧引用有效性）；
     # 对无 handler 的类型（常量/数据）保留 reload 的新值——这是与 xupdate.update 的关键差异。
-    for key, newobj in list(module.__dict__.items()):
+    for key, newobj in module.__dict__.items():
         if key not in old_dict:
             continue   # 新增属性，reload 已设置
         oldobj = old_dict[key]
@@ -317,7 +296,6 @@ def _db_find_behavior_packs_root():
       DebugBridge.__path__ = [.../behavior_packs/<工程名>B/DebugBridge/]
       → 往上 3 级 = .../behavior_packs/
     """
-    import sys, os
     mod = sys.modules.get('DebugBridge')
     if mod is None or not getattr(mod, '__path__', None):
         return None
@@ -334,11 +312,10 @@ def _db_find_behavior_packs_root():
 def dbreload_scan_baseline():
     """扫 behavior_packs 下所有 .py 文件，记录 mtime 到 _DB_BASELINE。
     重复调用会刷新基线（一般不需要）。"""
-    import os
     global _DB_BASELINE
     root = _db_find_behavior_packs_root()
-    if not root or not os.path.isdir(root):
-        return 0
+    if not root:
+        return
     baseline = {}
     for dirpath, dirnames, filenames in os.walk(root):
         # 不递归进 __pycache__
@@ -346,20 +323,17 @@ def dbreload_scan_baseline():
         for fname in filenames:
             if not fname.endswith('.py'):
                 continue
-            if fname.endswith('.bak') or fname.endswith('.tmp'):
-                continue
             abs_path = os.path.join(dirpath, fname).replace('\\', '/')
             try:
                 baseline[abs_path] = os.path.getmtime(abs_path)
             except OSError:
                 pass
     _DB_BASELINE = baseline
-    return len(baseline)
 
 
 def dbreload_get_baseline():
-    """外部 exec 调用：返回基线 dict 的拷贝。
+    """外部 exec 调用：返回基线 dict。
     第一次 ExecListener 启动时已扫描，所以基线始终可用。"""
-    return dict(_DB_BASELINE)
+    return _DB_BASELINE
 
 

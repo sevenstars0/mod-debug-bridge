@@ -14,7 +14,7 @@
   - launch_world(target, timeout?, skin_name?)：按模组文件路径等匹配测试存档，经 MCStudio 部署并启动
   - full_restart(target?, timeout?, skin_name?)：保存退出→等落盘→杀进程→经 MCStudio 重新部署启动
 
-前三个工具仅依赖 data/ 下的预编译索引；execute_code/listen_event/get_event_log
+前三个工具仅依赖 data/ 下的预编译索引；execute_code/listen_event/unlisten_event/get_event_log
 依赖 tools/debug_bridge_client.py 连接游戏进程（端口 14530/14531）；
 hot_reload 通过 subprocess 调 py2 脚本（D:/mod-debug-bridge/tools/hot_reload.py）；
 后三个工具依赖 tools/world_flow.py（游戏进程控制 + MCStudio MCP 客户端 19131）。
@@ -24,7 +24,6 @@ import ctypes
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import tempfile
@@ -167,8 +166,8 @@ async def list_tools():
         ),
         Tool(
             name="get_event_log",
-            description="读取listen_event注册的事件监听器捕获到的args列表，无事件触发时返回空字符串。",
-            inputSchema={"type": "object", "properties": {}, "required": []},
+            description="读取各监听器捕获到的输出，每个监听器一段并标注事件名与端侧；未注册任何监听器时返回提示。",
+            inputSchema={"type": "object", "properties": {}},
         ),
         Tool(
             name="unlisten_event",
@@ -221,7 +220,6 @@ async def list_tools():
                         "description": "指定模块名列表（如[\"chainScripts.chainServerSystem\"]），不传则自动扫改动",
                     },
                 },
-                "required": [],
             },
         ),
         Tool(
@@ -232,12 +230,11 @@ async def list_tools():
                 "properties": {
                     "timeout": {"type": "integer", "description": "等待加载完成的超时秒数，默认120"},
                 },
-                "required": [],
             },
         ),
         Tool(
             name="launch_world",
-            description="启动测试存档并等玩家进服。target支持模组文件路径/项目hash/包名/存档名/game_id，自动匹配测试存档，多个匹配取第一个。需MCStudio已启动且其MCP可用；游戏已在跑时先保存退出当前存档再启动。皮肤陈旧触发反作弊退出时传skin_name（如\"史蒂夫\"）重写配置。",
+            description="启动测试存档并等玩家进服。target支持模组文件路径/项目hash/包名/存档名/game_id，自动匹配测试存档，多个匹配取第一个。MCStudio未运行时自动拉起；游戏已在跑时先保存退出当前存档再启动。",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -250,7 +247,7 @@ async def list_tools():
         ),
         Tool(
             name="full_restart",
-            description="彻底重启：保存退出当前存档→等落盘→杀游戏进程→经MCStudio重新部署文件并启动。新增/删除任何文件（含.py、JSON、贴图等）后必须用。省略target时重进当前存档；游戏未启动时等价launch_world（此时必须传target）。",
+            description="彻底重启：保存退出当前存档→杀游戏进程→重新部署文件并启动。新增/删除任何文件（含.py、JSON、贴图等）后必须用。省略target时重进当前存档；游戏未启动时等价launch_world（此时必须传target）。",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -258,7 +255,6 @@ async def list_tools():
                     "timeout": {"type": "integer", "description": "等待加载完成的超时秒数，默认180"},
                     "skin_name": {"type": "string", "description": "重写存档皮肤配置，如\"史蒂夫\""},
                 },
-                "required": [],
             },
         ),
     ]
@@ -273,24 +269,34 @@ def _flow_result(status, hint):
         return [TextContent(type="text", text=hint)]
     return _tool_error(hint)
 
+def _launch_resolved(target, timeout, skin_name, quit_done=False):
+    """launch_world / full_restart 共用：target 解析成 game_id 后启动存档。"""
+    if not target:
+        return _tool_error("target为空，请传模组文件路径/项目hash/包名/存档名")
+    game_id, note = world_flow.resolve_target_to_game_id(target)
+    if not game_id:
+        return _tool_error(note + "\n" + world_flow.diagnose_environment())
+    status, hint = world_flow.launch_world(game_id, timeout, skin_name, quit_done)
+    if note:
+        hint = note + "\n" + hint
+    return _flow_result(status, hint)
+
 def _search(arguments, lines):
-    """正则搜索 + 可选类型过滤。正则对整行或任一列匹配；带 entry_type 时去掉类型列（AI 已知类型）。"""
-    pattern = arguments.get("pattern", "")
-    entry_type = arguments.get("entry_type", "")
+    """正则搜索 + 可选类型过滤。带 entry_type 时去掉类型列（AI 已知类型）。"""
+    pattern = arguments["pattern"]
+    entry_type = arguments.get("entry_type")
     try:
         regex = re.compile(pattern)
     except re.error as e:
         return [TextContent(type="text", text="正则表达式错误：{}".format(e))]
     matched = [
-        line for line in lines
-        if any(map(regex.search, line.split("\t") + [line]))
-        and (not entry_type or line.split("\t")[1] == entry_type)
+        ("\t".join(p for i, p in enumerate(cols) if i != 1) if entry_type else line)
+        for line in lines
+        if regex.search(line)
+        and (not entry_type or (cols := line.split("\t"))[1] == entry_type)
     ]
     if not matched:
         return [TextContent(type="text", text="未找到匹配'{}'的条目。".format(pattern))]
-    # 带 entry_type 时去掉类型列（第 2 列），保留其余列
-    if entry_type:
-        matched = ["\t".join(p for i, p in enumerate(line.split("\t")) if i != 1) for line in matched]
     result = "\n".join(matched[:SEARCH_LIMIT])
     if len(matched) > SEARCH_LIMIT:
         result += "\n\n...（共{}条匹配，仅显示前{}条，请用更精确的正则缩小范围）".format(
@@ -311,42 +317,26 @@ def _exec_with_retry(code, side):
     for attempt in range(3):
         try:
             resp = exec_func(code)
-            if resp.get("success"):
-                return True, resp.get("stdout", ""), False
-            return False, resp.get("stderr", "(no stderr)"), False
-        except (socket.error, socket.timeout, EOFError):
+            if resp["success"]:
+                return True, resp["stdout"], False
+            # 代码报错统一在此截断，调用方直接透传
+            return False, resp["stderr"][:4000], False
+        except (OSError, EOFError):
             # 卡死主因是游戏被最小化（tick 暂停）：还原窗口再退避重试
             _restore_game_window()
-            if attempt < 2:
-                time.sleep(0.5 * (attempt + 1))
-                continue
-            return False, _diagnose_connection_failure(port), True
+            if attempt == 2:
+                return False, _diagnose_connection_failure(port), True
+            time.sleep(0.5 * (attempt + 1))
 
 def _diagnose_connection_failure(port):
     """socket 连不上时自动探测原因，返回精准错误文案。
     探测顺序：游戏进程 → 端口监听 → 兜底超时文案。"""
     # 1. 进程探测：网易版基岩 exe 名固定为 Minecraft.Windows.exe
-    try:
-        r = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq Minecraft.Windows.exe", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=5,
-        )
-        game_running = bool(r.stdout and r.stdout.strip())
-    except Exception:
-        game_running = False
-    if not game_running:
-        return "游戏未启动，请让用户先启动游戏"
+    if not world_flow.minecraft_pids():
+        return "游戏未启动，可用launch_world启动测试存档"
 
-    # 2. 端口监听探测：netstat 找 :port 行是否含 LISTENING
-    try:
-        r = subprocess.run(
-            ["netstat", "-ano"], capture_output=True, text=True, timeout=5,
-        )
-        port_listening = any(":{}".format(port) in line and "LISTENING" in line
-                             for line in r.stdout.splitlines())
-    except Exception:
-        port_listening = False
-    if not port_listening:
+    # 2. 端口监听探测（DebugBridge 绑定 127.0.0.1，可连即有监听）
+    if not world_flow.port_open(port, 2.0):
         return "调试工具未加载，请让用户装载调试工具mod后再进行开发测试"
 
     # 3. 端口在监听但 socket 连不上 → 多数是游戏被最小化导致 tick 暂停
@@ -376,16 +366,14 @@ def _run_hot_reload(cmd):
     # hot_reload.py 是 py2 脚本，Windows 下 print 中文走 MBCS(GBK)，不是 UTF-8。
     # py3 subprocess 默认 UTF-8 解码会抛 UnicodeDecodeError，显式指定 GBK。
     #
-    # 注意：不能用 subprocess.run(capture_output=True) 或 Popen(stdout=PIPE)。
-    # 本进程的 stdio 被 mcp.server.stdio_server 接管（asyncio），子进程继承
-    # stdout/stderr 句柄后 Popen.communicate 卡 30s（PIPE 读不到 EOF）。
-    # 改为输出重定向到临时文件，wait 完再读，绕开管道通信。0.08s 正常返回。
-    with tempfile.NamedTemporaryFile(mode='w+b', delete=False) as out_file, \
-         tempfile.NamedTemporaryFile(mode='w+b', delete=False) as err_file:
-        out_path, err_path = out_file.name, err_file.name
+    # 注意：不能用 PIPE——本进程 stdio 被 mcp stdio_server 接管，communicate 卡 30s；
+    # 输出重定向到临时文件（句柄直接交给 Popen），wait 完再读。0.08s 正常返回。
+    out_path = err_path = ''
     try:
-        with open(out_path, 'w') as out_handle, open(err_path, 'w') as err_handle:
-            process = subprocess.Popen(cmd, stdout=out_handle, stderr=err_handle, stdin=subprocess.DEVNULL)
+        with tempfile.NamedTemporaryFile(delete=False) as out_file, \
+             tempfile.NamedTemporaryFile(delete=False) as err_file:
+            out_path, err_path = out_file.name, err_file.name
+            process = subprocess.Popen(cmd, stdout=out_file, stderr=err_file, stdin=subprocess.DEVNULL)
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
@@ -393,11 +381,7 @@ def _run_hot_reload(cmd):
                 process.kill()
                 process.wait()
                 return None
-        with open(out_path, 'rb') as f:
-            out = f.read().decode('gbk', 'replace')
-        with open(err_path, 'rb') as f:
-            err = f.read().decode('gbk', 'replace')
-        return out, err
+        return [open(path, 'rb').read().decode('gbk', 'replace') for path in (out_path, err_path)]
     finally:
         for path in (out_path, err_path):
             try:
@@ -431,26 +415,23 @@ import __main__, sys, StringIO, codecs, traceback
 from collections import deque
 from common.eventUtil import instance as event
 
-_states = getattr(__main__, "_db_event_states", None)
-if _states is None:
-    _states = {}
-    __main__._db_event_states = _states
+_states = __main__.__dict__.setdefault("_db_event_states", {})
 
 _key = %(namespace)r + ":" + %(systemName)r + ":" + %(eventName)r
 prev = _states.get(_key)
 if prev is not None:
     # 只顶掉同 key 的旧监听：同事件重复注册仍替换，其他事件的监听不受影响
     try:
-        if prev["side"] == "client":
-            event.UnListenForEventClient(prev["namespace"], prev["systemName"], prev["eventName"], prev["instance"], prev["handler"])
-        else:
-            event.UnListenForEventServer(prev["namespace"], prev["systemName"], prev["eventName"], prev["instance"], prev["handler"])
+        unf = event.UnListenForEventClient if prev["side"] == "client" else event.UnListenForEventServer
+        unf(%(namespace)r, %(systemName)r, %(eventName)r, __main__, prev["handler"])
     except Exception as e:
         print "UnListen prev failed: " + str(e)
 
-state = {"namespace": %(namespace)r, "systemName": %(systemName)r, "eventName": %(eventName)r, "side": %(side)r, "queue": deque(maxlen=10), "handler": None, "instance": __main__}
+state = {"namespace": %(namespace)r, "systemName": %(systemName)r, "eventName": %(eventName)r, "side": %(side)r, "queue": deque(maxlen=10)}
 
-def %(handler_name)s(args, state=state):
+def %(handler_name)s(*_argv):
+    # 引擎无参事件（OnScriptTickServer 等）分发时不传 args，归一为空 dict
+    args = _argv[0] if _argv else {}
     # 用 utf-8 writer 包装 StringIO：引擎事件分发同栈里 logging 会写 unicode 日志，
     # 裸 StringIO 只收 str，写 unicode 会抛 IOError [Errno 0]。包装后自动编码成 utf-8。
     _buf = codecs.getwriter('utf-8')(StringIO.StringIO())
@@ -462,9 +443,10 @@ def %(handler_name)s(args, state=state):
         print traceback.format_exc()
     finally:
         sys.stdout = _old
-    _extra = _buf.getvalue().rstrip()
-    state["queue"].append(_extra)
+    %(handler_name)s.state["queue"].append(_buf.getvalue().rstrip())
 
+# state 快照挂函数属性（py2 的 *args 后不能带关键字参数）：同域多监听器各自持各自的 state
+%(handler_name)s.state = state
 state["handler"] = %(handler_name)s
 setattr(__main__, %(handler_name)r, %(handler_name)s)  # 引擎触发时按名字在 instance 上 getattr 回调
 _states[_key] = state  # handler 存进 state、state 进 __main__ 上的全局 dict，即防 handler 被 GC
@@ -474,24 +456,16 @@ _states[_key] = state  # handler 存进 state、state 进 __main__ 上的全局 
 _outer_stdout = sys.stdout
 sys.stdout = sys.__stdout__ if sys.__stdout__ else _outer_stdout
 try:
-    if %(side)r == "client":
-        event.ListenForEventClient(%(namespace)r, %(systemName)r, %(eventName)r, __main__, %(handler_name)s)
-        from common.system.systemRegister import client as _sys
-    else:
-        event.ListenForEventServer(%(namespace)r, %(systemName)r, %(eventName)r, __main__, %(handler_name)s)
-        from common.system.systemRegister import server as _sys
+    event.%(listen_func)s(%(namespace)r, %(systemName)r, %(eventName)r, __main__, %(handler_name)s)
+    from common.system.systemRegister import %(sys_mod)s as _sys
 finally:
     sys.stdout = _outer_stdout
 
 # 复查：引擎事件必须在对应端的事件表里有 cppID，否则引擎层已判定为未定义事件
-if %(namespace)r == "Minecraft" and %(systemName)r == "Engine":
-    _eventID = %(namespace)r + ":" + %(systemName)r + ":" + %(eventName)r
-    if _sys.eventBus.GetEngineEventID(_eventID) is None:
-        print "FAIL undefined engine event: " + _eventID
-        # 引擎层没注册成功，从 states 撤掉，避免留下永不触发的空监听器
-        _states.pop(_key, None)
-    else:
-        print "OK listening"
+if %(namespace)r == "Minecraft" and %(systemName)r == "Engine" and _sys.eventBus.GetEngineEventID(_key) is None:
+    print "FAIL undefined engine event: " + _key
+    # 引擎层没注册成功，从 states 撤掉，避免留下永不触发的空监听器
+    del _states[_key]
 else:
     print "OK listening"
 # 附当前活跃监听器数量与清单，便于确认多监听生效
@@ -503,10 +477,12 @@ print "active listeners (%%d): %%s" %% (len(_states), ", ".join(sorted(_states))
         "side": side,
         "handler_name": handler_name,
         "callback_body": textwrap.indent(callback_code, "        "),
+        "listen_func": "ListenForEventClient" if side == "client" else "ListenForEventServer",
+        "sys_mod": "client" if side == "client" else "server",
     }
 
 
-def _build_unlisten_code(namespace, systemName, eventName, side):
+def _build_unlisten_code(namespace, systemName, eventName):
     """构造 mod 端取消事件监听器的 py2 代码。eventName 为 None 时取消该端全部。
 
     输出协议（py3 侧解析）：NO_LISTENERS（无任何监听器）/ CANCELLED n（取消数）/
@@ -514,7 +490,7 @@ def _build_unlisten_code(namespace, systemName, eventName, side):
     避免留下删不掉的死条目，只是不计入取消数。
     """
     # 传了 event_name 才定位到具体 key，否则 None 代表全部
-    target = '"{}:{}:{}"'.format(namespace, systemName, eventName) if eventName else "None"
+    target = repr("{}:{}:{}".format(namespace, systemName, eventName)) if eventName else "None"
     return """\
 import __main__
 from common.eventUtil import instance as event
@@ -524,16 +500,13 @@ if not _states:
     print "NO_LISTENERS"
 else:
     _target = %(target)s
-    _keys = sorted(_states) if _target is None else [k for k in sorted(_states) if k == _target]
+    _keys = sorted(_states) if _target is None else ([_target] if _target in _states else [])
     _count = 0
     for k in _keys:
         st = _states[k]
         try:
-            # 与注册对称：side/instance/handler 都从 state 里取
-            if st["side"] == "client":
-                event.UnListenForEventClient(st["namespace"], st["systemName"], st["eventName"], st["instance"], st["handler"])
-            else:
-                event.UnListenForEventServer(st["namespace"], st["systemName"], st["eventName"], st["instance"], st["handler"])
+            unf = event.UnListenForEventClient if st["side"] == "client" else event.UnListenForEventServer
+            unf(st["namespace"], st["systemName"], st["eventName"], __main__, st["handler"])
             _count += 1
         except Exception as e:
             print "UnListen " + k + " failed: " + str(e)
@@ -547,20 +520,16 @@ else:
 @server.call_tool()
 async def call_tool(name, arguments):
     if name == "get_api_detail":
-        api_name = arguments.get("name", "")
-        side = arguments.get("side", "")
-        entries = INDEX.get(api_name)
-        if not entries:
-            output = "未找到名为`{}`的API或事件。请检查名称拼写。\n".format(api_name)
-            output += "提示：可通过search_api正则搜索索引来查找名称。"
-        elif side:
+        api_name = arguments["name"]
+        side = arguments.get("side")
+        text = INDEX.get(api_name)
+        if not text:
+            return [TextContent(type="text", text="未找到名为`{}`的API或事件。请检查名称拼写。\n提示：可通过search_api正则搜索索引来查找名称。".format(api_name))]
+        if side:
             # 按 ### 分段，保留 header 含 (side) 的段；无匹配则忽略 side 返回全部
-            parts = re.split(r"(?=^### )", entries[0], flags=re.MULTILINE)
-            filtered = [p for p in parts if "({})".format(side) in p.split("\n")[0]]
-            output = "".join(filtered) if filtered else entries[0]
-        else:
-            output = entries[0]
-        return [TextContent(type="text", text=output)]
+            parts = re.split(r"(?=^### )", text, flags=re.MULTILINE)
+            text = "".join(p for p in parts if "({})".format(side) in p.split("\n")[0]) or text
+        return [TextContent(type="text", text=text)]
 
     elif name == "search_api":
         return _search(arguments, LISTINGS)
@@ -571,20 +540,17 @@ async def call_tool(name, arguments):
         return _search(arguments, MC_IDS)
 
     elif name == "execute_code":
-        code = arguments.get("code", "")
-        side = arguments.get("side", "server")
-        success, payload, is_tool_error = _exec_with_retry(code, side)
+        success, payload, is_tool_error = _exec_with_retry(arguments["code"], arguments.get("side"))
         if is_tool_error:
             return _tool_error(payload)
         if success:
-            text = payload if payload.strip() else "执行成功，无输出"
-            return [TextContent(type="text", text=text)]
+            return [TextContent(type="text", text=payload if payload.strip() else "执行成功，无输出")]
         # 代码报错：返回 traceback 文本，isError=false（代码错 ≠ 工具错）
-        return [TextContent(type="text", text=payload[:4000])]
+        return [TextContent(type="text", text=payload)]
 
     elif name == "listen_event":
-        event_name = arguments.get("event_name", "")
-        side = arguments.get("side", "server")
+        event_name = arguments.get("event_name")
+        side = arguments.get("side")
         namespace = arguments.get("namespace") or "Minecraft"
         system_name = arguments.get("system_name") or "Engine"
         callback_code = arguments.get("callback_code") or "print args"
@@ -595,13 +561,13 @@ async def call_tool(name, arguments):
         if is_tool_error:
             return _tool_error(payload)
         if success:
-            text = payload.strip() or "执行成功，无输出"
+            text = payload.strip()
             # 引擎层面判定未定义事件——算工具错（不是代码错），AI 能立即纠正事件名。
             if "FAIL undefined engine event" in text:
                 return _tool_error("未定义的引擎事件：{}。事件名拼写错误、不存在，或该事件不在{}端"
                                    .format(event_name, side))
             return [TextContent(type="text", text=text)]
-        return [TextContent(type="text", text=payload[:4000])]
+        return [TextContent(type="text", text=payload)]
 
     elif name == "get_event_log":
         # 遍历 __main__._db_event_states（多监听），每个监听器输出一段：标注行 + queue 内容。
@@ -619,14 +585,12 @@ async def call_tool(name, arguments):
                 'else:\n'
                 '    for k in sorted(st):\n'
                 '        print "=== " + k + " ==="\n'
-                '        print chr(10).join(list(st[k]["queue"]))\n',
+                '        print chr(10).join(st[k]["queue"])\n',
                 side,
             )
             if is_tool_error:
                 # 一端连接失败不算最终结果，继续读另一端
                 connection_error = connection_error or payload
-                continue
-            if not success:
                 continue
             text = payload.strip()
             if text != "NOT_REGISTERED":
@@ -639,11 +603,11 @@ async def call_tool(name, arguments):
         return [TextContent(type="text", text="未注册任何事件监听器，请先调用listen_event")]
 
     elif name == "unlisten_event":
-        event_name = arguments.get("event_name") or ""
-        side = arguments.get("side", "server")
+        event_name = arguments.get("event_name")
+        side = arguments.get("side")
         namespace = arguments.get("namespace") or "Minecraft"
         system_name = arguments.get("system_name") or "Engine"
-        unlisten_code = _build_unlisten_code(namespace, system_name, event_name or None, side)
+        unlisten_code = _build_unlisten_code(namespace, system_name, event_name)
         success, payload, is_tool_error = _exec_with_retry(unlisten_code, side)
         if is_tool_error:
             return _tool_error(payload)
@@ -651,8 +615,7 @@ async def call_tool(name, arguments):
             text = payload.strip()
             if "NO_LISTENERS" in text:
                 return [TextContent(type="text", text="该端没有注册任何事件监听器")]
-            cancelled = re.search(r"CANCELLED (\d+)", text)
-            count = int(cancelled.group(1)) if cancelled else 0
+            count = int(re.search(r"CANCELLED (\d+)", text).group(1))
             if not count:
                 # 没匹配到可取消的监听器不算工具错误，提示用户检查事件名
                 return [TextContent(type="text", text="未找到事件{}的监听器".format(event_name))]
@@ -661,7 +624,7 @@ async def call_tool(name, arguments):
             if remaining:
                 message += "，剩余{}个".format(remaining.group(1))
             return [TextContent(type="text", text=message)]
-        return [TextContent(type="text", text=payload[:4000])]
+        return [TextContent(type="text", text=payload)]
 
     elif name == "hot_reload":
         side = arguments.get("side", "both")
@@ -671,26 +634,14 @@ async def call_tool(name, arguments):
         check_sides = ("client", "server") if side == "both" else (side,)
         for check_side in check_sides:
             port = db.CLIENT_PORT if check_side == "client" else db.SERVER_PORT
-            probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            probe.settimeout(1.0)
-            try:
-                probe.connect(("127.0.0.1", port))
-                probe.close()
-            except (socket.error, socket.timeout):
-                probe.close()
+            if not world_flow.port_open(port):
                 return _tool_error(_diagnose_connection_failure(port))
-        # hot_reload.py 跟 server.py 同项目，相对路径找
-        script = BASE_DIR / "tools" / "hot_reload.py"
-        if not script.is_file():
-            return _tool_error("hot_reload.py脚本未找到：{}".format(script))
-        cmd = [r"C:\Python27\python.exe", "-B", str(script)]
-        if side == "client":
-            cmd.append("--client")
-        elif side == "server":
-            cmd.append("--server")
+        cmd = [r"C:\Python27\python.exe", "-B", str(BASE_DIR / "tools" / "hot_reload.py")]
+        if side != "both":
+            cmd.append("--" + side)
         if pkg:
             cmd += ["--pkg", pkg]
-        cmd += list(modules)
+        cmd += modules
         try:
             result = _run_hot_reload(cmd)
             # 超时多半是游戏被最小化 tick 暂停导致连接卡死：
@@ -704,7 +655,7 @@ async def call_tool(name, arguments):
         except Exception as e:
             return _tool_error("hot_reload执行失败：{}".format(e))
         # 脚本退出码非 0（有 failure）不算工具错——跟 execute_code 语义一致
-        text = _out or ""
+        text = _out
         if _err:
             text = (text + "\n---stderr---\n" + _err) if text else _err
         return [TextContent(type="text", text=text.strip() or "执行成功，无输出")]
@@ -719,35 +670,22 @@ async def call_tool(name, arguments):
         return _flow_result(status, hint)
 
     elif name == "launch_world":
-        target = arguments.get("target", "")
-        timeout = arguments.get("timeout") or 180
-        skin_name = arguments.get("skin_name") or ""
-        game_id, note = world_flow.resolve_target_to_game_id(target)
-        if not game_id:
-            return _tool_error(note + "\n" + world_flow.diagnose_environment())
-        status, hint = world_flow.launch_world(game_id, timeout, skin_name)
-        if note:
-            hint = note + "\n" + hint
-        return _flow_result(status, hint)
+        return _launch_resolved(arguments.get("target"),
+                                arguments.get("timeout") or 180,
+                                arguments.get("skin_name"))
 
     elif name == "full_restart":
-        target = arguments.get("target") or ""
-        timeout = arguments.get("timeout") or 180
-        skin_name = arguments.get("skin_name") or ""
         level_id, quit_error = world_flow.quit_world_safely()
         if quit_error:
             return _tool_error(quit_error + "\n" + world_flow.diagnose_environment())
-        target = target or level_id or ""
+        target = arguments.get("target") or level_id
         if not target:
             return _tool_error("游戏未启动且未指定target，请改用launch_world传模组文件路径/hash/包名启动测试存档\n"
                                + world_flow.diagnose_environment())
-        game_id, note = world_flow.resolve_target_to_game_id(target)
-        if not game_id:
-            return _tool_error(note + "\n" + world_flow.diagnose_environment())
-        status, hint = world_flow.launch_world(game_id, timeout, skin_name)
-        if note:
-            hint = note + "\n" + hint
-        return _flow_result(status, hint)
+        return _launch_resolved(target,
+                                arguments.get("timeout") or 180,
+                                arguments.get("skin_name"),
+                                quit_done=True)
 
     return [TextContent(type="text", text="未知工具：{}".format(name))]
 
@@ -761,28 +699,23 @@ async def _watch_parent_task():
     parent_pid = os.getppid()
     while True:
         await asyncio.sleep(5)
-        try:
-            handle = kernel32.OpenProcess(0x1000, False, parent_pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-            if not handle:
-                break  # 父进程已退出
-            exit_code = ctypes.c_ulong()
-            kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
-            kernel32.CloseHandle(handle)
-            if exit_code.value != 259:  # STILL_ACTIVE
-                break
-        except Exception:
-            break  # 探测异常也退出，避免僵死
+        handle = kernel32.OpenProcess(0x1000, False, parent_pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            break  # 父进程已退出
+        exit_code = ctypes.c_ulong()
+        kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+        kernel32.CloseHandle(handle)
+        if exit_code.value != 259:  # STILL_ACTIVE
+            break
     os._exit(1)
 
 
 async def main():
-    # 启动父进程监控任务（兜底 ZCode 整体退出但 stdin 未关闭的情况）
+    # 启动父进程监控任务（兜底 ZCode 整体退出但 stdin 未关闭的情况）；
+    # 保存引用防挂起中的任务被 GC；asyncio.run 退出时会取消全部挂起任务
     monitor_task = asyncio.create_task(_watch_parent_task())
-    try:
-        async with stdio_server() as (read_stream, write_stream):
-            await server.run(read_stream, write_stream, server.create_initialization_options())
-    finally:
-        monitor_task.cancel()
+    async with stdio_server() as (read_stream, write_stream):
+        await server.run(read_stream, write_stream, server.create_initialization_options())
 
 if __name__ == "__main__":
     asyncio.run(main())

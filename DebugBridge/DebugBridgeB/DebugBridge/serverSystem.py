@@ -9,11 +9,10 @@ class ServerSystem(serverApi.GetServerSystemCls()):
         super(ServerSystem, self).__init__(namespace, systemName)
         self.ListenForEvent(ModName, 'ClientSystem', 'SetCommand', self, self.OnSetCommand)
         self._srv = ExecListener(SERVER_PORT, 'DB-Server', globals())
-        self._srv.start()
 
     def OnSetCommand(self, args):
         commands, playerId = args['command'], args['__id__']
-        for command in ((commands,)if isinstance(commands, str)else commands):
+        for command in commands:
             CMD(command, playerId)
 
     def Update(self):

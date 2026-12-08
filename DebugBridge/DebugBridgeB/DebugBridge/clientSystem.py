@@ -2,9 +2,7 @@
 import client.extraClientApi as clientApi
 from config import CLIENT_PORT, ExecListener
 
-CF = clientApi.GetEngineCompFactory()
-levelId = clientApi.GetLevelId()
-Game = CF.CreateGame(levelId)
+Game = clientApi.GetEngineCompFactory().CreateGame(clientApi.GetLevelId())
 
 class ClientSystem(clientApi.GetClientSystemCls()):
 
@@ -13,13 +11,12 @@ class ClientSystem(clientApi.GetClientSystemCls()):
         EN, ESN = clientApi.GetEngineNamespace(), clientApi.GetEngineSystemName()
         self.ListenForEvent(EN, ESN, 'OnKeyPressInGame', self, self.OnKeyPress)
         self._srv = ExecListener(CLIENT_PORT, 'DB-Client', globals())
-        self._srv.start()
 
     def OnKeyPress(self, args):
         if args['screenName']=='hud_screen'and args['isDown']=='1':
             key = args['key']
             if key=='49':# 数字1
-                self.NotifyToServer('SetCommand', {'command': 'gamemode '+str(int(not Game.GetPlayerGameType(clientApi.GetLocalPlayerId())))+' @s'})
+                self.NotifyToServer('SetCommand', {'command': ('gamemode %d @s' % (not Game.GetPlayerGameType(clientApi.GetLocalPlayerId())),)})
             elif key=='50':# 数字2
                 self.NotifyToServer('SetCommand', {'command': ('cleanroom', 'time set noon', 'weather clear',
                 'gamerule dodaylightcycle false', 'gamerule doweathercycle false')})
