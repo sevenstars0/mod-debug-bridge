@@ -157,7 +157,7 @@ sidebarDepth: 1
 | [GetJointFrames](物理/关节.md#getjointframes) | <span style="display:inline;color:#ff5555">服务端</span> | 获取关节两端当前的本地frame和世界frame |
 | [GetJointType](物理/关节.md#getjointtype) | <span style="display:inline;color:#ff5555">服务端</span> | 查询关节类型 |
 | [GetRevoluteJointAngle](物理/关节.md#getrevolutejointangle) | <span style="display:inline;color:#ff5555">服务端</span> | 获取铰链关节当前相对于创建零位的旋转角度。仅对RevoluteJoint有效 |
-| [GetRevoluteJointVelocity](物理/关节.md#getrevolutejointvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 获取铰链关节当前角速度。仅对RevoluteJoint有效 |
+| [GetRevoluteJointVelocity](物理/关节.md#getrevolutejointvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 获取铰链两端刚体在读取瞬间的相对角速度大小，仅对RevoluteJoint有效；这是实际速度，不是电机目标速度，也不是一段时间内角度增量的平均速度 |
 | [IsJointBroken](物理/关节.md#isjointbroken) | <span style="display:inline;color:#ff5555">服务端</span> | 查询关节是否已断裂 |
 | [SetDistanceJointParams](物理/关节.md#setdistancejointparams) | <span style="display:inline;color:#ff5555">服务端</span> | 设置距离关节参数 |
 | [SetJointBreakForce](物理/关节.md#setjointbreakforce) | <span style="display:inline;color:#ff5555">服务端</span> | 设置关节可承受的约束力/约束扭矩阈值；PhysX求解出的实际约束载荷超过任一阈值时自动断裂。冲量(eIMPULSE，单位N·s)不能直接与力阈值(N)比较 |
@@ -169,13 +169,11 @@ sidebarDepth: 1
 #### 场景
 | 接口| <div style="width: 3em"></div> | 描述 |
 | --- | --- | --- |
-| [ClearRemoteVisualSync](物理/场景.md#clearremotevisualsync) | <span style="display:inline;color:#ff5555">服务端</span> | 清除该自定义 PhysX 刚体的运行时远端同步配置，恢复实体定义的默认带宽优化行为，仅服务端可调用。 |
 | [ConnectPvd](物理/场景.md#connectpvd) | <span style="display:inline;color:#ff5555">服务端</span> | 连接本机 PhysX Visual Debugger（PVD）以调试当前 PhysX 场景 |
 | [DisconnectPvd](物理/场景.md#disconnectpvd) | <span style="display:inline;color:#ff5555">服务端</span> | 断开当前 PhysX 场景与本机 PhysX Visual Debugger（PVD）的连接 |
 | [Raycast](物理/场景.md#raycast) | <span style="display:inline;color:#ff5555">服务端</span> | 射线检测，获取与射线相交的碰撞体。目前仅支持获取自定义刚体 |
 | [Raycast](物理/场景.md#raycast) | <span style="display:inline;color:#7575f9">客户端</span> | 射线检测，获取与射线相交的碰撞体。目前仅支持获取自定义刚体 |
 | [SampleBuoyancy](物理/场景.md#samplebuoyancy) | <span style="display:inline;color:#ff5555">服务端</span> | 使用C++批量采样自定义刚体的浸没体积、浮力合力和浮心；本接口只计算，不施力，仅服务端可调用。 |
-| [SetRemoteVisualSync](物理/场景.md#setremotevisualsync) | <span style="display:inline;color:#ff5555">服务端</span> | 设置该自定义 PhysX 刚体的远端位置与四元数同步降频参数，整个刚体的所有 shape/mesh 一并生效，仅服务端可调用。 |
 | [SetSceneGravity](物理/场景.md#setscenegravity) | <span style="display:inline;color:#ff5555">服务端</span> | 设置指定维度 PhysX 场景的全局重力，仅服务端可调用；立即影响该维度内全部受重力的动态 PhysX 刚体。 |
 #### 刚体
 | 接口| <div style="width: 3em"></div> | 描述 |
@@ -185,14 +183,18 @@ sidebarDepth: 1
 | [AddForceAtPosLocal](物理/刚体.md#addforceatposlocal) | <span style="display:inline;color:#ff5555">服务端</span> | 对自定义刚体的指定位置添加力，对运动学刚体无效 |
 | [AddTorque](物理/刚体.md#addtorque) | <span style="display:inline;color:#ff5555">服务端</span> | 对自定义刚体添加扭矩，对运动学刚体无效 |
 | [AddTorqueLocal](物理/刚体.md#addtorquelocal) | <span style="display:inline;color:#ff5555">服务端</span> | 在自定义刚体本地坐标系中添加扭矩，对运动学刚体无效。X轴为Roll（滚转），Y轴为Yaw（偏航），Z轴为Pitch（俯仰） |
+| [ClearRemoteVisualSync](物理/刚体.md#clearremotevisualsync) | <span style="display:inline;color:#ff5555">服务端</span> | 清除该自定义 PhysX 刚体通过SetRemoteVisualSync设置的运行时覆盖，恢复实体定义的默认带宽优化行为，仅服务端可调用。此操作不是强制全频同步；需要取消距离限频时应调用SetRemoteVisualSync(距离, 0)。 |
 | [CreatePxActor](物理/刚体.md#createpxactor) | <span style="display:inline;color:#ff5555">服务端</span> | 给实体创建自定义刚体 |
 | [GetActorFlags](物理/刚体.md#getactorflags) | <span style="display:inline;color:#ff5555">服务端</span> | 获取 actor 当前 ActorFlags(诊断接口,bit1=eDISABLE_GRAVITY,bit2=eSEND_SLEEP_NOTIFIES,bit3=eDISABLE_SIMULATION) |
 | [GetAngularVelocity](物理/刚体.md#getangularvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 获取自定义刚体的角速度 |
 | [GetAngularVelocity](物理/刚体.md#getangularvelocity) | <span style="display:inline;color:#7575f9">客户端</span> | 获取自定义刚体在世界坐标系下的角速度 |
+| [GetClientVisualSmoothingState](物理/刚体.md#getclientvisualsmoothingstate) | <span style="display:inline;color:#7575f9">客户端</span> | 查询自定义 PhysX 刚体在本客户端的视觉接管配置和按查询时刻计算的插值状态；不会开启平滑或推进回放 |
 | [GetLinearVelocity](物理/刚体.md#getlinearvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 获取自定义刚体的线速度(world space) |
 | [GetLinearVelocity](物理/刚体.md#getlinearvelocity) | <span style="display:inline;color:#7575f9">客户端</span> | 获取自定义刚体在世界坐标系下的线速度 |
 | [GetMass](物理/刚体.md#getmass) | <span style="display:inline;color:#ff5555">服务端</span> | 获取自定义刚体的质量(PhysX 内部 mass,由 density+体积合成) |
 | [GetMassSpaceInertiaTensor](物理/刚体.md#getmassspaceinertiatensor) | <span style="display:inline;color:#ff5555">服务端</span> | 获取刚体的惯性张量对角线分量 |
+| [GetPlayerSurfaceFriction](物理/刚体.md#getplayersurfacefriction) | <span style="display:inline;color:#ff5555">服务端</span> | 获取指定刚体的玩家联动配置 |
+| [GetPlayerSurfaceFriction](物理/刚体.md#getplayersurfacefriction) | <span style="display:inline;color:#7575f9">客户端</span> | 读取服务端自动同步到客户端的玩家表面联动配置 |
 | [GetQuaternion](物理/刚体.md#getquaternion) | <span style="display:inline;color:#ff5555">服务端</span> | 获取自定义刚体的四元数旋转 |
 | [GetQuaternion](物理/刚体.md#getquaternion) | <span style="display:inline;color:#7575f9">客户端</span> | 获取自定义刚体的四元数旋转 |
 | [GetRigidBodyFlags](物理/刚体.md#getrigidbodyflags) | <span style="display:inline;color:#ff5555">服务端</span> | 获取刚体当前 RigidBodyFlags(诊断接口,bit0=eKINEMATIC) |
@@ -204,14 +206,19 @@ sidebarDepth: 1
 | [SetAngularDamping](物理/刚体.md#setangulardamping) | <span style="display:inline;color:#ff5555">服务端</span> | 设置动态刚体的角阻尼，值越大角速度衰减越快 |
 | [SetAngularVelocity](物理/刚体.md#setangularvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的角速度，对运动学刚体无效 |
 | [SetCMassLocalPose](物理/刚体.md#setcmasslocalpose) | <span style="display:inline;color:#ff5555">服务端</span> | 设置质心相对于actor原点的偏移，用于手动调整重心 |
+| [SetClientVisualSmoothing](物理/刚体.md#setclientvisualsmoothing) | <span style="display:inline;color:#7575f9">客户端</span> | 供自定义 PhysX 刚体使用。在本客户端开启或关闭该实体的视觉平滑，默认关闭，仅客户端可调用。只影响显示姿态，不改变刚体模拟、碰撞、逻辑位置或服务器同步频率；不会自动配置服务端SetRemoteVisualSync。 |
 | [SetGlobalPose](物理/刚体.md#setglobalpose) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的变换（直接瞬移） |
 | [SetGlobalPose](物理/刚体.md#setglobalpose) | <span style="display:inline;color:#7575f9">客户端</span> | 设置客户端本地自定义刚体的变换（直接瞬移） |
 | [SetKinematicTarget](物理/刚体.md#setkinematictarget) | <span style="display:inline;color:#ff5555">服务端</span> | 设置运动学刚体的目标变换，仅对开启了PxRigidBodyFlag.eKINEMATIC的自定义刚体生效 |
 | [SetLinearDamping](物理/刚体.md#setlineardamping) | <span style="display:inline;color:#ff5555">服务端</span> | 设置动态刚体的线性阻尼，值越大线速度衰减越快 |
 | [SetLinearVelocity](物理/刚体.md#setlinearvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的线速度(world space),仅对PxRigidDynamic生效 |
 | [SetMass](物理/刚体.md#setmass) | <span style="display:inline;color:#ff5555">服务端</span> | 设置动态刚体质量 |
+| [SetMassAndUpdateInertia](物理/刚体.md#setmassandupdateinertia) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的总质量，并根据模拟碰撞体的形状和分布重新计算质心与惯性张量 |
 | [SetMaxAngularVelocity](物理/刚体.md#setmaxangularvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的最大角速度，防止碰撞后疯转 |
 | [SetMaxLinearVelocity](物理/刚体.md#setmaxlinearvelocity) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的最大线速度，防止物体飞出天际 |
+| [SetMaxStaticFrictionForce](物理/刚体.md#setmaxstaticfrictionforce) | <span style="display:inline;color:#ff5555">服务端</span> | 修改已开启刚体的玩家联动力上限，按对应权威Pose样本同步生效 |
+| [SetPlayerSurfaceFriction](物理/刚体.md#setplayersurfacefriction) | <span style="display:inline;color:#ff5555">服务端</span> | 配置指定刚体的有限玩家表面联动，默认关闭，运行时配置不存档 |
+| [SetRemoteVisualSync](物理/刚体.md#setremotevisualsync) | <span style="display:inline;color:#ff5555">服务端</span> | 供自定义 PhysX 刚体使用。设置该刚体的远端位置与四元数同步降频参数，普通实体及默认物理代理不支持；整个刚体的所有shape/mesh一并生效，仅服务端可调用。可选择纯距离降频，或根据刚体线速度、角速度自适应提高同步频率。 |
 | [SetRigidBodyFlag](物理/刚体.md#setrigidbodyflag) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的行为开关 |
 | [SetRigidDynamicLockFlags](物理/刚体.md#setrigiddynamiclockflags) | <span style="display:inline;color:#ff5555">服务端</span> | 设置自定义刚体的约束 |
 | [WakeUp](物理/刚体.md#wakeup) | <span style="display:inline;color:#ff5555">服务端</span> | 唤醒休眠中的刚体 |
@@ -370,6 +377,8 @@ sidebarDepth: 1
 | --- | --- | --- |
 | [CanSee](世界/地图.md#cansee) | <span style="display:inline;color:#ff5555">服务端</span> | 判断起始对象是否可看见目标对象,基于对象的Head位置判断 |
 | [CanSee](世界/地图.md#cansee) | <span style="display:inline;color:#7575f9">客户端</span> | 判断起始对象是否可看见目标对象,基于对象的Head位置判断 |
+| [CanSeeNew](世界/地图.md#canseenew) | <span style="display:inline;color:#ff5555">服务端</span> | 判断起始对象是否可看见目标对象,由引擎自动判定视野,基于对象的Head位置判断 |
+| [CanSeeNew](世界/地图.md#canseenew) | <span style="display:inline;color:#7575f9">客户端</span> | 判断起始对象是否可看见目标对象,由引擎自动判定视野,基于对象的Head位置判断 |
 | [CheckBlockToPos](世界/地图.md#checkblocktopos) | <span style="display:inline;color:#ff5555">服务端</span> | 判断位置之间是否有方块 |
 | [CheckChunkState](世界/地图.md#checkchunkstate) | <span style="display:inline;color:#ff5555">服务端</span> | 判断指定位置的chunk是否加载完成 |
 | [CreateDimension](世界/地图.md#createdimension) | <span style="display:inline;color:#ff5555">服务端</span> | 创建新的dimension |
@@ -436,6 +445,8 @@ sidebarDepth: 1
 | [DeleteEntityAOI](世界/实体管理.md#deleteentityaoi) | <span style="display:inline;color:#ff5555">服务端</span> | 删除使用[CreateEntityAOI](世界/实体管理.md#createentityaoi)注册的感应区 |
 | [DestroyClientEntity](世界/实体管理.md#destroycliententity) | <span style="display:inline;color:#7575f9">客户端</span> | 销毁客户端实体 |
 | [DestroyEntity](世界/实体管理.md#destroyentity) | <span style="display:inline;color:#ff5555">服务端</span> | 销毁实体 |
+| [GetClientEntityRenderVisible](世界/实体管理.md#getcliententityrendervisible) | <span style="display:inline;color:#7575f9">客户端</span> | 获取客户端实体在最近一帧渲染收集期的可见性 |
+| [GetClientEntityRenderVisibleBulk](世界/实体管理.md#getcliententityrendervisiblebulk) | <span style="display:inline;color:#7575f9">客户端</span> | 批量获取客户端实体在最近一帧渲染收集期的可见性 |
 | [GetDroppedItem](世界/实体管理.md#getdroppeditem) | <span style="display:inline;color:#ff5555">服务端</span> | 获取掉落物的物品信息 |
 | [GetEngineActor](世界/实体管理.md#getengineactor) | <span style="display:inline;color:#ff5555">服务端</span> | 获取所有维度中已加载的所有实体（不包含玩家）。 |
 | [GetEngineActor](世界/实体管理.md#getengineactor) | <span style="display:inline;color:#7575f9">客户端</span> | 获取客户端当前维度中已加载的所有实体（不包含玩家）。 |
@@ -882,6 +893,7 @@ sidebarDepth: 1
 | [GetEntityExtraUniforms](实体/渲染.md#getentityextrauniforms) | <span style="display:inline;color:#7575f9">客户端</span> | 获取在实体shader当中使用的自定义变量的值。该自定义变量包含EXTRA_ACTOR_UNIFORM1,EXTRA_ACTOR_UNIFORM2,EXTRA_ACTOR_UNIFORM3,EXTRA_ACTOR_UNIFORM4，总共4组，每组为一个vec4(float, float, float ,float)类型的向量。 |
 | [GetEntityRenderDistance](实体/渲染.md#getentityrenderdistance) | <span style="display:inline;color:#7575f9">客户端</span> | 获取玩家的实体可渲染距离。玩家周围的实体指这个区块内的实体，也包含玩家自身。实体的渲染距离指，实体的位置到玩家相机位置的距离。可渲染距离指，如果实体的渲染距离在可渲染距离之内，则实体会被渲染出来，如果在距离以外，则实体不会被渲染出来。仅对本地玩家有效。 |
 | [GetEntityUIExtraUniforms](实体/渲染.md#getentityuiextrauniforms) | <span style="display:inline;color:#7575f9">客户端</span> | 获取在实体shader当中使用的UI自定义变量的值，该变量可在微软UI纸娃娃（paperdoll）及网易版纸娃娃（neteasepaperdoll)上使用identifier渲染某一类生物实体时使用。该自定义变量包含EXTRA_ACTOR_UNIFORM1,EXTRA_ACTOR_UNIFORM2,EXTRA_ACTOR_UNIFORM3,EXTRA_ACTOR_UNIFORM4，总共4组，每组为一个vec4(float, float, float ,float)类型的向量。 |
+| [GetFreezeAnimation](实体/渲染.md#getfreezeanimation) | <span style="display:inline;color:#7575f9">客户端</span> | 获取实体动画是否被冻结 |
 | [GetNotRenderAtAll](实体/渲染.md#getnotrenderatall) | <span style="display:inline;color:#7575f9">客户端</span> | 获取实体是否不渲染 |
 | [GetQueryableBoneOrientation](实体/渲染.md#getqueryableboneorientation) | <span style="display:inline;color:#7575f9">客户端</span> | 获取实体的原版模型指定骨骼的骨骼矩阵信息。 |
 | [IsShowName](实体/渲染.md#isshowname) | <span style="display:inline;color:#7575f9">客户端</span> | 获取生物名字是否按照默认游戏逻辑显示（包括玩家） |
@@ -906,6 +918,7 @@ sidebarDepth: 1
 | [SetEntityExtraUniforms](实体/渲染.md#setentityextrauniforms) | <span style="display:inline;color:#7575f9">客户端</span> | 设置可在实体shader当中使用的自定义变量的值。该自定义变量总共可设置EXTRA_ACTOR_UNIFORM1,EXTRA_ACTOR_UNIFORM2,EXTRA_ACTOR_UNIFORM3,EXTRA_ACTOR_UNIFORM4，总共4组，每组为一个vec4(float, float, float ,float)类型的向量，向量的默认值为(1.0,1.0,1.0,1.0)。 |
 | [SetEntityRenderDistance](实体/渲染.md#setentityrenderdistance) | <span style="display:inline;color:#7575f9">客户端</span> | 设置玩家周围的实体的可渲染距离。玩家周围的实体指这个区块内的实体，也包含玩家自身。实体的渲染距离指，实体的位置到玩家相机位置的距离。可渲染距离指，如果实体的渲染距离在可渲染距离之内，则实体会被渲染出来，如果在距离以外，则实体不会被渲染出来。仅对本地玩家有效。 |
 | [SetEntityUIExtraUniforms](实体/渲染.md#setentityuiextrauniforms) | <span style="display:inline;color:#7575f9">客户端</span> | 设置可在实体shader当中使用的UI自定义变量的值，可在微软UI纸娃娃（paperdoll）及网易版纸娃娃（neteasepaperdoll)上使用identifier渲染某一类生物实体时使用。该自定义变量总共可设置EXTRA_ACTOR_UNIFORM1,EXTRA_ACTOR_UNIFORM2,EXTRA_ACTOR_UNIFORM3,EXTRA_ACTOR_UNIFORM4，总共4组，每组为一个vec4(float, float, float ,float)类型的向量，向量的默认值为(1.0,1.0,1.0,1.0)。 |
+| [SetFreezeAnimation](实体/渲染.md#setfreezeanimation) | <span style="display:inline;color:#7575f9">客户端</span> | 冻结或解冻实体动画，冻结后模型保持当前姿态渲染，适用于静态装饰、远处实体等无需动画的场景 |
 | [SetHealthBarDeviation](实体/渲染.md#sethealthbardeviation) | <span style="display:inline;color:#7575f9">客户端</span> | 设置某个entity血条的相对高度 |
 | [SetNameDeeptest](实体/渲染.md#setnamedeeptest) | <span style="display:inline;color:#7575f9">客户端</span> | 设置名字是否透视 |
 | [SetNotRenderAtAll](实体/渲染.md#setnotrenderatall) | <span style="display:inline;color:#7575f9">客户端</span> | 设置是否关闭实体渲染 |
@@ -1114,7 +1127,7 @@ sidebarDepth: 1
 | [RemovePlayerAnimationFromState](玩家/渲染.md#removeplayeranimationfromstate) | <span style="display:inline;color:#7575f9">客户端</span> | 在玩家的动画控制器中的状态移除动画或者动画控制器 |
 | [RemovePlayerGeometry](玩家/渲染.md#removeplayergeometry) | <span style="display:inline;color:#7575f9">客户端</span> | 删除玩家渲染几何体 |
 | [RemovePlayerRenderController](玩家/渲染.md#removeplayerrendercontroller) | <span style="display:inline;color:#7575f9">客户端</span> | 删除玩家<a href="../../../mcguide/20-玩法开发/15-自定义游戏内容/3-自定义生物/01-自定义基础生物.html#_7-自定义渲染控制器">渲染控制器</a> |
-| [ResetSkin](玩家/渲染.md#resetskin) | <span style="display:inline;color:#7575f9">客户端</span> | 还原默认皮肤 |
+| [ResetSkin](玩家/渲染.md#resetskin) | <span style="display:inline;color:#7575f9">客户端</span> | 还原默认皮肤或恢复玩家穿戴的官方皮肤 |
 | [SetPlayerItemInHandVisible](玩家/渲染.md#setplayeriteminhandvisible) | <span style="display:inline;color:#7575f9">客户端</span> | 设置是否隐藏玩家的手持物品模型显示 |
 | [SetSkin](玩家/渲染.md#setskin) | <span style="display:inline;color:#7575f9">客户端</span> | 更换原版自定义皮肤 |
 #### 背包<span id = "背包1"></span>
@@ -1229,8 +1242,11 @@ sidebarDepth: 1
 | 接口| <div style="width: 3em"></div> | 描述 |
 | --- | --- | --- |
 | [GetBlockAuxValueFromStates](方块/方块状态与附加值.md#getblockauxvaluefromstates) | <span style="display:inline;color:#ff5555">服务端</span> | 根据方块名称和<a href="../../../mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.html#物品信息字典#方块状态">方块状态</a>获取方块附加值AuxValue |
+| [GetBlockAuxValueFromStates](方块/方块状态与附加值.md#getblockauxvaluefromstates) | <span style="display:inline;color:#7575f9">客户端</span> | 根据方块名称和<a href="../../../mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.html#物品信息字典#方块状态">方块状态</a>获取方块附加值AuxValue |
 | [GetBlockStates](方块/方块状态与附加值.md#getblockstates) | <span style="display:inline;color:#ff5555">服务端</span> | 获取<a href="../../../mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.html#物品信息字典#方块状态">方块状态</a> |
+| [GetBlockStates](方块/方块状态与附加值.md#getblockstates) | <span style="display:inline;color:#7575f9">客户端</span> | 获取客户端<a href="../../../mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.html#物品信息字典#方块状态">方块状态</a> |
 | [GetBlockStatesFromAuxValue](方块/方块状态与附加值.md#getblockstatesfromauxvalue) | <span style="display:inline;color:#ff5555">服务端</span> | 根据方块名称和方块附加值AuxValue获取<a href="../../../mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.html#物品信息字典#方块状态">方块状态</a> |
+| [GetBlockStatesFromAuxValue](方块/方块状态与附加值.md#getblockstatesfromauxvalue) | <span style="display:inline;color:#7575f9">客户端</span> | 根据方块名称和方块附加值AuxValue获取<a href="../../../mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.html#物品信息字典#方块状态">方块状态</a> |
 | [SetBlockStates](方块/方块状态与附加值.md#setblockstates) | <span style="display:inline;color:#ff5555">服务端</span> | 设置<a href="../../../mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.html#物品信息字典#方块状态">方块状态</a> |
 #### 属性<span id = "属性2"></span>
 | 接口| <div style="width: 3em"></div> | 描述 |
@@ -1341,6 +1357,7 @@ sidebarDepth: 1
 | --- | --- | --- |
 | [GetBlockPoweredState](方块/红石.md#getblockpoweredstate) | <span style="display:inline;color:#ff5555">服务端</span> | 获取某个坐标方块的充能状态 |
 | [GetStrength](方块/红石.md#getstrength) | <span style="display:inline;color:#ff5555">服务端</span> | 获取某个坐标的红石信号强度 |
+| [SetRedstoneSourceStrength](方块/红石.md#setredstonesourcestrength) | <span style="display:inline;color:#ff5555">服务端</span> | 设置指定维度某个netease红石源方块的红石输出强度。红石源方块指在方块定义json中添加了netease:redstone组件且type设为producer的自定义方块 |
 #### 告示牌
 | 接口| <div style="width: 3em"></div> | 描述 |
 | --- | --- | --- |
@@ -1543,6 +1560,7 @@ sidebarDepth: 1
 | [GetEntityBoneWorldPos](模型.md#getentityboneworldpos) | <span style="display:inline;color:#7575f9">客户端</span> | 获取换了骨骼模型的实体的骨骼坐标 |
 | [GetEntityScale](模型.md#getentityscale) | <span style="display:inline;color:#ff5555">服务端</span> | 获取实体的放缩比例大小 |
 | [GetExtraUniformValue](模型.md#getextrauniformvalue) | <span style="display:inline;color:#7575f9">客户端</span> | 获取在骨骼模型shader中使用的自定义变量Uniform的值 |
+| [GetFreezeAnimation](模型.md#getfreezeanimation) | <span style="display:inline;color:#7575f9">客户端</span> | 获取模型动画是否被冻结 |
 | [GetModelId](模型.md#getmodelid) | <span style="display:inline;color:#7575f9">客户端</span> | 获取骨骼模型的Id，主要用于特效绑定骨骼模型 |
 | [GetModelMaterial](模型.md#getmodelmaterial) | <span style="display:inline;color:#7575f9">客户端</span> | 获取骨骼模型的正在使用的材质名称，也可获取骨骼模型中指定骨骼所使用的<a href="../../../mcguide/16-美术/6-模型和动作/04-骨骼模型的使用.html#7.模型使用自定义材质及更多贴图">材质名称</a>。如果获取指定骨骼所使用的材质，需要先在netease_model.json下设置"useSplitMeshes"字段为true。 |
 | [GetModelName](模型.md#getmodelname) | <span style="display:inline;color:#ff5555">服务端</span> | 获取实体的模型名称 |
@@ -1575,6 +1593,7 @@ sidebarDepth: 1
 | [SetFreeModelPos](模型.md#setfreemodelpos) | <span style="display:inline;color:#7575f9">客户端</span> | 设置自由模型的位置 |
 | [SetFreeModelRot](模型.md#setfreemodelrot) | <span style="display:inline;color:#7575f9">客户端</span> | 设置自由模型的方向 |
 | [SetFreeModelScale](模型.md#setfreemodelscale) | <span style="display:inline;color:#7575f9">客户端</span> | 设置自由模型的大小 |
+| [SetFreezeAnimation](模型.md#setfreezeanimation) | <span style="display:inline;color:#7575f9">客户端</span> | 冻结或解冻骨骼模型动画，冻结后模型保持当前姿态渲染，挂点更新与宿主移动跟随不受影响 |
 | [SetLegacyBindRot](模型.md#setlegacybindrot) | <span style="display:inline;color:#7575f9">客户端</span> | 用于修复特效挂接到骨骼时的方向 |
 | [SetModel](模型.md#setmodel) | <span style="display:inline;color:#ff5555">服务端</span> | 设置骨骼模型 |
 | [SetModel](模型.md#setmodel) | <span style="display:inline;color:#7575f9">客户端</span> | 替换实体的骨骼模型 |

@@ -21,7 +21,11 @@ class ClientSystem(clientApi.GetClientSystemCls()):
                 self.NotifyToServer('SetCommand', {'command': ('cleanroom', 'time set noon', 'weather clear',
                 'gamerule dodaylightcycle false', 'gamerule doweathercycle false')})
                 Game.SetTipMessage('调试工具： 已切换测试环境')
-
+            elif key=='51':# 数字3
+                comp = clientApi.GetEngineCompFactory().CreatePlayerView(clientApi.GetLevelId())
+                profile = not comp.GetUIProfile()
+                comp.SetUIProfile(profile)
+                Game.SetTipMessage('调试工具： 已设置为'+('Pocket'if profile else'经典')+'UI')
     def Update(self):
         self._srv.update()
 

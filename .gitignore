@@ -27,3 +27,8 @@ tools/build_index_private.py
 
 # 优化备份文件（本地对比用）
 *.bak
+
+# 本地回归测试与审查提示词（含本机路径/本地存档名，不上传）
+tools/mcp_e2e_test.py
+tools/mcp_e2e_test_c.py
+tools/绕弯子审查提示词.md

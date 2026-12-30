@@ -28,6 +28,9 @@ RegisterCustomGamepadMapping 注册自定义手柄按键映射
 GetSliderOption 获得某个滑动条设置选项的值
 SetSliderOption 设置某个滑动条设置选项的值
 SetPlayerFovScale 将渲染实际使用的fov变为设置中的fov乘以fovScale,fovScale越接近0，其效果越接近原版望远镜效果
+GetBlockStates 获取客户端[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)
+GetBlockAuxValueFromStates 根据方块名称和[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)获取方块附加值AuxValue
+GetBlockStatesFromAuxValue 根据方块名称和方块附加值AuxValue获取[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)
 ZoomIn 放大地图
 ZoomOut 缩小地图
 ZoomReset 恢复地图放缩大小为默认值
@@ -57,6 +60,7 @@ SetRotForClientEntity 设置客户端实体头与水平方向的俯仰角度和�
 GetBodyRot 获取实体的身体的角度
 LockLocalPlayerRot 在分离摄像机时，锁定本地玩家的头部角度
 SetPlayerLookAtPos 设置本地玩家看向某个位置
+GetPlayerSurfaceFriction 读取服务端自动同步到客户端的玩家表面联动配置
 AddBoxGeometry 给客户端本地自定义刚体创建盒形碰撞体
 RemoveShape 删除客户端本地自定义刚体上指定索引的碰撞 shape
 GetShapeCount 获取客户端本地自定义刚体当前的碰撞 shape 数量
@@ -250,6 +254,10 @@ GetIntPos 获取坐标所在方块的位置，即浮点数坐标向下取整后�
 GetHostPlayerId 获取房主的entityId
 GetNotRenderAtAll 获取实体是否不渲染
 SetNotRenderAtAll 设置是否关闭实体渲染
+SetFreezeAnimation 冻结或解冻实体动画，冻结后模型保持当前姿态渲染，适用于静态装饰、远处实体等无需动画的场景
+SetFreezeAnimation 冻结或解冻骨骼模型动画，冻结后模型保持当前姿态渲染，挂点更新与宿主移动跟随不受影响
+GetFreezeAnimation 获取实体动画是否被冻结
+GetFreezeAnimation 获取模型动画是否被冻结
 AddPlayerRenderMaterial 增加玩家渲染需要的[材质](mcguide/20-玩法开发/15-自定义游戏内容/3-自定义生物/01-自定义基础生物.md#_3-自定义材质)
 AddPlayerRenderController 增加玩家[渲染控制器](mcguide/20-玩法开发/15-自定义游戏内容/3-自定义生物/01-自定义基础生物.md#_7-自定义渲染控制器)
 RemovePlayerRenderController 删除玩家[渲染控制器](mcguide/20-玩法开发/15-自定义游戏内容/3-自定义生物/01-自定义基础生物.md#_7-自定义渲染控制器)
@@ -480,6 +488,7 @@ SetTipMessage 在本地玩家的物品栏上方弹出tip类型通知，位置位
 GetEntitiesInSquareArea 获取区域内的entity列表
 GetEntitiesAround 获取区域内的entity列表
 CanSee 判断起始对象是否可看见目标对象,基于对象的Head位置判断
+CanSeeNew 判断起始对象是否可看见目标对象,由引擎自动判定视野,基于对象的Head位置判断
 GetPlayerGameType 获取指定玩家的游戏模式
 GetEntitiesAroundByType 获取区域内的某类型的entity列表
 CheckWordsValid 检查语句是否合法，即不包含敏感词
@@ -661,7 +670,7 @@ GetAllBindModelToEntity 获取实体上某个骨骼上挂接的所有骨骼模�
 SetTexture 设置骨骼模型的贴图，该接口与SetModelTexture功能相同，但属于客户端接口。
 GetTexture 获取骨骼模型的贴图路径
 SetSkin 更换原版自定义皮肤
-ResetSkin 还原默认皮肤
+ResetSkin 还原默认皮肤或恢复玩家穿戴的官方皮肤
 SetLegacyBindRot 用于修复特效挂接到骨骼时的方向
 GetBoneWorldPos 获取骨骼的坐标
 GetEntityBoneWorldPos 获取换了骨骼模型的实体的骨骼坐标
@@ -783,6 +792,8 @@ CreateEngineParticle 用于创建粒子特效
 CreateEngineEffectBind 指用编辑器保存资源包中models/bind/xxx_bind.json生成编辑好的所有挂点的所有特效。生成的特效会自动进行挂接及播放，编辑器中设为不可见的特效也会进行播放。并且使用这种方式创建的特效，开发者不用维护entity进出视野导致的挂接特效被移除，引擎会在entity每次进入视野时自动创建所有特效。
 CreateClientEntityByTypeStr 创建客户端实体
 DestroyClientEntity 销毁客户端实体
+GetClientEntityRenderVisible 获取客户端实体在最近一帧渲染收集期的可见性
+GetClientEntityRenderVisibleBulk 批量获取客户端实体在最近一帧渲染收集期的可见性
 PlayTpAnimation 第三人称视角播放玩家通用动作
 GetOffhandItem 获取左手物品的信息
 GetCarriedItem 获取右手物品的信息
@@ -988,6 +999,8 @@ EndSprinting 使本地玩家结束向前疾跑/冲刺状态
 GetMousePosition 获取鼠标位置
 LockVerticalMove 模拟上升或下降，调用后一直上升或下降
 UnLockVerticalMove 解除上升或下降状态
+SetClientVisualSmoothing 供自定义 PhysX 刚体使用。在本客户端开启或关闭该实体的视觉平滑，默认关闭，仅客户端可调用。只影响显示姿态，不改变刚体模拟、碰撞、逻辑位置或服务器同步频率；不会自动配置服务端SetRemoteVisualSync。
+GetClientVisualSmoothingState 查询自定义 PhysX 刚体在本客户端的视觉接管配置和按查询时刻计算的插值状态；不会开启平滑或推进回放
 ShowHealthBar 设置是否显示血条
 SetNameDeeptest 设置名字是否透视
 GetScreenSize 获取游戏分辨率
@@ -1047,6 +1060,9 @@ SetControlMode 设置控制模式
 SetControlModeLock 设置控制模式是否可以被改变
 
 # 接口·服务端
+GetBlockStates 获取[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)
+GetBlockAuxValueFromStates 根据方块名称和[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)获取方块附加值AuxValue
+GetBlockStatesFromAuxValue 根据方块名称和方块附加值AuxValue获取[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)
 GetEntityTags 获取实体标签列表
 AddEntityTag 增加实体标签
 RemoveEntityTag 移除实体某个指定的标签
@@ -1103,6 +1119,9 @@ GetBlockEntityData 用于获取可操作某个自定义方块实体数据的对�
 GetBlockEntityData 用于获取方块（包括自定义方块）的数据，如需修改，请使用setblockentitydata接口
 GetRot 获取实体头与水平方向的俯仰角度和竖直方向的旋转角度，获得角度后可用GetDirFromRot接口转换为朝向的单位向量 [MC坐标系说明](mcguide/20-玩法开发/10-基本概念/10-Vector3.md)
 SetRot 设置实体头与水平方向的俯仰角度和竖直方向的旋转角度 [MC坐标系说明](mcguide/20-玩法开发/10-基本概念/10-Vector3.md)
+SetPlayerSurfaceFriction 配置指定刚体的有限玩家表面联动，默认关闭，运行时配置不存档
+SetMaxStaticFrictionForce 修改已开启刚体的玩家联动力上限，按对应权威Pose样本同步生效
+GetPlayerSurfaceFriction 获取指定刚体的玩家联动配置
 ConnectPvd 连接本机 PhysX Visual Debugger（PVD）以调试当前 PhysX 场景
 DisconnectPvd 断开当前 PhysX 场景与本机 PhysX Visual Debugger（PVD）的连接
 CreatePxActor 给实体创建自定义刚体
@@ -1118,6 +1137,7 @@ SetRigidBodyFlag 设置自定义刚体的行为开关
 SetLinearDamping 设置动态刚体的线性阻尼，值越大线速度衰减越快
 SetAngularDamping 设置动态刚体的角阻尼，值越大角速度衰减越快
 SetMass 设置动态刚体质量
+SetMassAndUpdateInertia 设置自定义刚体的总质量，并根据模拟碰撞体的形状和分布重新计算质心与惯性张量
 SetRigidDynamicLockFlags 设置自定义刚体的约束
 SetActorFlag 设置物理实体的行为开关
 GetRigidBodyFlags 获取刚体当前 RigidBodyFlags(诊断接口,bit0=eKINEMATIC)
@@ -1142,8 +1162,8 @@ SetMaxAngularVelocity 设置自定义刚体的最大角速度，防止碰撞后�
 SetMaxLinearVelocity 设置自定义刚体的最大线速度，防止物体飞出天际
 SetSceneGravity 设置指定维度 PhysX 场景的全局重力，仅服务端可调用；立即影响该维度内全部受重力的动态 PhysX 刚体。
 SampleBuoyancy 使用C++批量采样自定义刚体的浸没体积、浮力合力和浮心；本接口只计算，不施力，仅服务端可调用。
-SetRemoteVisualSync 设置该自定义 PhysX 刚体的远端位置与四元数同步降频参数，整个刚体的所有 shape/mesh 一并生效，仅服务端可调用。
-ClearRemoteVisualSync 清除该自定义 PhysX 刚体的运行时远端同步配置，恢复实体定义的默认带宽优化行为，仅服务端可调用。
+SetRemoteVisualSync 供自定义 PhysX 刚体使用。设置该刚体的远端位置与四元数同步降频参数，普通实体及默认物理代理不支持；整个刚体的所有shape/mesh一并生效，仅服务端可调用。可选择纯距离降频，或根据刚体线速度、角速度自适应提高同步频率。
+ClearRemoteVisualSync 清除该自定义 PhysX 刚体通过SetRemoteVisualSync设置的运行时覆盖，恢复实体定义的默认带宽优化行为，仅服务端可调用。此操作不是强制全频同步；需要取消距离限频时应调用SetRemoteVisualSync(距离, 0)。
 IsSleeping 查询自定义刚体是否处于休眠状态
 WakeUp 唤醒休眠中的刚体
 PutToSleep 强制刚体进入休眠
@@ -1163,17 +1183,14 @@ GetJointBreakForce 获取关节的断裂力和断裂扭矩
 IsJointBroken 查询关节是否已断裂
 GetJointType 查询关节类型
 GetRevoluteJointAngle 获取铰链关节当前相对于创建零位的旋转角度。仅对RevoluteJoint有效
-GetRevoluteJointVelocity 获取铰链关节当前角速度。仅对RevoluteJoint有效
+GetRevoluteJointVelocity 获取铰链两端刚体在读取瞬间的相对角速度大小，仅对RevoluteJoint有效；这是实际速度，不是电机目标速度，也不是一段时间内角度增量的平均速度
 GetJointFrames 获取关节两端当前的本地frame和世界frame
 SetDistanceJointParams 设置距离关节参数
 SetSphericalJointLimitCone 设置球窝关节的锥形角度限制并启用
 SetRevoluteJointLimit 设置铰链关节的角度限制并启用
 SetPrismaticJointLimit 设置滑动关节的行程限制并启用
 SetRevoluteJointDrive 设置铰链关节的电机并启用
-GetBlockStates 获取[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)
 SetBlockStates 设置[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)
-GetBlockAuxValueFromStates 根据方块名称和[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)获取方块附加值AuxValue
-GetBlockStatesFromAuxValue 根据方块名称和方块附加值AuxValue获取[方块状态](mcguide/20-玩法开发/10-基本概念/1-我的世界基础概念.md#物品信息字典#方块状态)
 SetExtraData 用于设置实体的自定义数据或者世界的自定义数据，数据以键值对的形式保存。设置实体数据时使用对应实体id创建组件，设置世界数据时使用levelId创建组件
 SaveExtraData 用于保存实体的自定义数据或者世界的自定义数据
 CleanExtraData 清除实体的自定义数据或者世界的自定义数据，清除实体数据时使用对应实体id创建组件，清除世界数据时使用levelId创建组件
@@ -1319,6 +1336,7 @@ AddEntitySeat 增加坐骑座位
 SetEntitySeat 设置坐骑座位的位置、旋转以及允许实体旋转范围
 DeleteEntitySeat 删除坐骑座位
 GetStrength 获取某个坐标的红石信号强度
+SetRedstoneSourceStrength 设置指定维度某个netease红石源方块的红石输出强度。红石源方块指在方块定义json中添加了netease:redstone组件且type设为producer的自定义方块
 GetBlockPoweredState 获取某个坐标方块的充能状态
 GetGameType 获取默认游戏模式
 GetGameDiffculty 获取游戏难度
@@ -1338,6 +1356,7 @@ IsDisableCommandMinecart 获取当前是否允许运行命令方块矿车内置�
 SetLevelGravity 设置重力因子
 GetLevelGravity 获取重力因子
 CanSee 判断起始对象是否可看见目标对象,基于对象的Head位置判断
+CanSeeNew 判断起始对象是否可看见目标对象,由引擎自动判定视野,基于对象的Head位置判断
 DisableVineBlockSpread 设置是否禁用藤曼蔓延生长
 GetPlayerGameType 获取指定玩家的游戏模式
 LockDifficulty 锁定当前世界游戏难度（仅本次游戏有效），锁定后任何玩家在游戏内都无法通过指令或暂停菜单修改游戏难度
